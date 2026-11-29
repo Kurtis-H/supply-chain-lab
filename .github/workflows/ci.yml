@@ -25,6 +25,12 @@ jobs:
           node-version: 22
       - name: Install (every package checked against its pinned hash)
         run: pip install --require-hashes -r requirements.txt -r requirements-dev.txt
+      - run: ruff check .
+      - run: ruff format --check .
+      - name: Type check
+        run: mypy .
+      - name: Known vulnerabilities in the pinned dependencies
+        run: pip-audit --require-hashes --disable-pip -r requirements.txt -r requirements-dev.txt
       - name: Tests, including the malicious-dependency demo
         run: python -m pytest -v
       - name: Everything is pinned (actions by SHA, images by digest, packages by hash)

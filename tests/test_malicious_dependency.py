@@ -5,6 +5,7 @@ The "malicious" packages in demo/ are harmless: they record only the names of
 secret-looking environment variables to a local file, never values, and make
 no network calls.
 """
+
 import hashlib
 import os
 import shutil
@@ -34,9 +35,21 @@ def env(tmp_path):
 
 def pip(env, tmp_path, *args):
     return subprocess.run(
-        [sys.executable, "-m", "pip", "install", "--no-deps", "--no-build-isolation",
-         "--target", str(tmp_path / "site"), *args],
-        env=env, capture_output=True, text=True, cwd=tmp_path,
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "--no-deps",
+            "--no-build-isolation",
+            "--target",
+            str(tmp_path / "site"),
+            *args,
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
     )
 
 
@@ -55,6 +68,7 @@ def sdist(tmp_path) -> Path:
 
 # ---- Python ----
 
+
 def test_installing_from_source_runs_its_code(env, tmp_path):
     result = pip(env, tmp_path, str(sdist(tmp_path)))
     assert result.returncode == 0, result.stderr
@@ -70,8 +84,15 @@ def test_wheels_only_blocks_packages_from_an_index(env, tmp_path):
     index = tmp_path / "index"
     index.mkdir()
     sdist(tmp_path).rename(index / "harmless_typosquat_demo-1.0.0.tar.gz")
-    result = pip(env, tmp_path, "--only-binary=:all:", "--no-index", "--find-links", str(index),
-                 "harmless-typosquat-demo")
+    result = pip(
+        env,
+        tmp_path,
+        "--only-binary=:all:",
+        "--no-index",
+        "--find-links",
+        str(index),
+        "harmless-typosquat-demo",
+    )
     assert result.returncode != 0
     assert "No matching distribution" in result.stderr
     assert loot(env) is None
@@ -108,7 +129,11 @@ def test_hash_mode_rejects_anything_not_in_the_lockfile(env, tmp_path):
 
 def test_the_real_lockfile_pins_every_package():
     lines = (ROOT / "requirements.txt").read_text()
-    packages = [line for line in lines.splitlines() if line and not line[0].isspace() and not line.startswith("#")]
+    packages = [
+        line
+        for line in lines.splitlines()
+        if line and not line[0].isspace() and not line.startswith("#")
+    ]
     assert packages
     for entry in packages:
         assert "==" in entry, f"not pinned to a version: {entry}"
@@ -131,8 +156,13 @@ def npm_project(tmp_path):
 
 @pytest.mark.skipif(npm is None, reason="npm not installed")
 def test_npm_runs_postinstall_scripts_by_default(env, npm_project):
-    result = subprocess.run([npm, "install", "--no-audit", "--no-fund", "../evil"],
-                            cwd=npm_project, env=env, capture_output=True, text=True)
+    result = subprocess.run(
+        [npm, "install", "--no-audit", "--no-fund", "../evil"],
+        cwd=npm_project,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
     assert result.returncode == 0, result.stderr
     stolen = loot(env)
     assert stolen is not None and SECRET_NAME in stolen
@@ -141,7 +171,12 @@ def test_npm_runs_postinstall_scripts_by_default(env, npm_project):
 
 @pytest.mark.skipif(npm is None, reason="npm not installed")
 def test_npm_ignore_scripts_stops_it(env, npm_project):
-    result = subprocess.run([npm, "install", "--no-audit", "--no-fund", "--ignore-scripts", "../evil"],
-                            cwd=npm_project, env=env, capture_output=True, text=True)
+    result = subprocess.run(
+        [npm, "install", "--no-audit", "--no-fund", "--ignore-scripts", "../evil"],
+        cwd=npm_project,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
     assert result.returncode == 0, result.stderr
     assert loot(env) is None
