@@ -9,6 +9,7 @@
 
 Usage: check_pins.py [repo root]. Prints every problem, exits 1 if any.
 """
+
 from __future__ import annotations
 
 import re
