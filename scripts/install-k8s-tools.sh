@@ -9,7 +9,7 @@ CONFTEST=0.56.0
 KUBE_SCORE=1.20.0
 
 mkdir -p bin && cd bin
-fetch() { curl -fsSL --retry 3 -o "$2" "$1"; }
+fetch() { curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors -o "$2" "$1"; }
 
 # kind: a binary, with "<sha256>  kind-linux-amd64" next to it.
 fetch "https://github.com/kubernetes-sigs/kind/releases/download/$KIND/kind-linux-amd64" kind-linux-amd64
