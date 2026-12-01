@@ -1,0 +1,115 @@
+# The demo service on Kubernetes, hardened. CI deploys it to a kind cluster with
+# the real image digest in place of the zeros (see scripts/deploy-kind.sh).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: app
+  namespace: supply-chain-lab
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+  namespace: supply-chain-lab
+  labels:
+    app: supply-chain-lab
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: supply-chain-lab
+  template:
+    metadata:
+      labels:
+        app: supply-chain-lab
+    spec:
+      serviceAccountName: app
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          # By digest, never a tag: a re-pushed tag can't change what runs.
+          image: ghcr.io/kurtis-h/supply-chain-lab@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+              ephemeral-storage: 16Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+              ephemeral-storage: 32Mi
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /version
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp # the root filesystem is read-only; scratch space goes here
+          emptyDir:
+            sizeLimit: 16Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: app
+  namespace: supply-chain-lab
+spec:
+  selector:
+    app: supply-chain-lab
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# Nothing reaches the pods except on the app's port, and they reach nothing out.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: app
+  namespace: supply-chain-lab
+spec:
+  podSelector:
+    matchLabels:
+      app: supply-chain-lab
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports:
+        - port: 8080
+  egress: []
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: app
+  namespace: supply-chain-lab
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: supply-chain-lab

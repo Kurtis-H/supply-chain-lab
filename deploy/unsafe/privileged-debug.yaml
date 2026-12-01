@@ -1,0 +1,32 @@
+# expect: privileged containers
+# A "temporary" debug pod with the node's Docker socket: a container escape.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: privileged-debug
+  namespace: supply-chain-lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: privileged-debug}
+  template:
+    metadata:
+      labels: {app: privileged-debug}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65534, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: app
+          image: ghcr.io/kurtis-h/supply-chain-lab@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          securityContext:
+            privileged: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources: {limits: {cpu: 250m, memory: 128Mi}}
+          readinessProbe: {httpGet: {path: /health, port: 8080}}
+          livenessProbe: {httpGet: {path: /version, port: 8080}}
+          volumeMounts: [{name: docker, mountPath: /var/run/docker.sock}]
+      volumes:
+        - name: docker
+          hostPath: {path: /var/run/docker.sock}

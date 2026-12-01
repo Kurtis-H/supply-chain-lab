@@ -1,0 +1,27 @@
+# expect: pinned by digest
+# The everyday shortcut: deploy whatever "latest" points at right now.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: latest-tag
+  namespace: supply-chain-lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: latest-tag}
+  template:
+    metadata:
+      labels: {app: latest-tag}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65534, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: app
+          image: ghcr.io/kurtis-h/supply-chain-lab:latest
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources: {limits: {cpu: 250m, memory: 128Mi}}
+          readinessProbe: {httpGet: {path: /health, port: 8080}}
+          livenessProbe: {httpGet: {path: /version, port: 8080}}

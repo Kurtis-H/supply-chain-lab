@@ -1,0 +1,68 @@
+name: Kubernetes
+
+# Deploy rules for the demo service, checked twice: by Conftest before anything
+# reaches a cluster, and by the cluster itself (a ValidatingAdmissionPolicy) on a
+# throwaway kind cluster. Each has to accept the hardened deploy and refuse every
+# unsafe one in deploy/unsafe/, for the right reason.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    name: Policy tests, Conftest and kube-score
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned tools (checksums verified)
+        run: scripts/install-k8s-tools.sh && echo "$PWD/bin" >> "$GITHUB_PATH"
+      - name: The policy's own unit tests
+        run: conftest verify --policy deploy/policy --no-color
+      - name: The hardened deploy passes
+        run: conftest test --policy deploy/policy --no-color deploy/k8s/
+      - name: Every unsafe deploy is refused, for its reason
+        run: scripts/check-unsafe.sh
+      - name: kube-score (best practices beyond the policy)
+        run: kube-score score --output-format ci deploy/k8s/app.yaml
+
+  cluster:
+    name: The cluster enforces it (kind)
+    needs: static
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      IMAGE: ghcr.io/kurtis-h/supply-chain-lab
+      # Only images built by this repo's release workflow on main are deployed.
+      SIGNER: https://github.com/Kurtis-H/supply-chain-lab/.github/workflows/release.yml@refs/heads/main
+      ISSUER: https://token.actions.githubusercontent.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned tools (checksums verified)
+        run: scripts/install-k8s-tools.sh && echo "$PWD/bin" >> "$GITHUB_PATH"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Resolve the released image to a digest, and verify its signature
+        run: |
+          digest=$(docker buildx imagetools inspect "$IMAGE:latest" --format '{{json .Manifest}}' | jq -r .digest)
+          test -n "$digest"
+          cosign verify --certificate-identity "$SIGNER" --certificate-oidc-issuer "$ISSUER" "$IMAGE@$digest" > /dev/null
+          echo "REF=$IMAGE@$digest" >> "$GITHUB_ENV"
+      - name: Create a kind cluster
+        run: kind create cluster --name scl --wait 180s
+      - name: Deploy the signed image; the cluster refuses the unsafe ones
+        run: scripts/deploy-kind.sh "$REF"
+      - name: What the cluster saw
+        if: failure()
+        run: |
+          kubectl get all -A
+          kubectl get validatingadmissionpolicies,validatingadmissionpolicybindings
+          kubectl -n supply-chain-lab get events --sort-by=.lastTimestamp | tail -30

@@ -1,0 +1,52 @@
+# The same core rules, enforced by the cluster itself: a kubectl apply that breaks
+# them is refused, whoever runs it and whatever CI said. ValidatingAdmissionPolicy
+# is built into Kubernetes (GA in 1.30); the rules are CEL, no extra controller.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: supply-chain-lab-deploy-rules
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments"]
+  variables:
+    - name: pod
+      expression: object.spec.template.spec
+    - name: containers
+      expression: >-
+        variables.pod.containers + (has(variables.pod.initContainers) ? variables.pod.initContainers : [])
+  validations:
+    - expression: >-
+        variables.containers.all(c, c.image.matches('^ghcr\\.io/kurtis-h/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$'))
+      message: "images must come from ghcr.io/kurtis-h/ and be pinned by digest"
+    - expression: >-
+        has(variables.pod.securityContext) && has(variables.pod.securityContext.runAsNonRoot)
+        && variables.pod.securityContext.runAsNonRoot == true
+      message: "pod securityContext.runAsNonRoot must be true"
+    - expression: >-
+        variables.containers.all(c, !has(c.securityContext) || !has(c.securityContext.privileged)
+        || c.securityContext.privileged == false)
+      message: "privileged containers are not allowed"
+    - expression: >-
+        !has(variables.pod.volumes) || variables.pod.volumes.all(v, !has(v.hostPath))
+      message: "hostPath volumes are not allowed"
+    - expression: >-
+        variables.containers.all(c, has(c.resources) && has(c.resources.limits)
+        && 'cpu' in c.resources.limits && 'memory' in c.resources.limits)
+      message: "every container needs a cpu and a memory limit"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: supply-chain-lab-deploy-rules
+spec:
+  policyName: supply-chain-lab-deploy-rules
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        policy: enforced

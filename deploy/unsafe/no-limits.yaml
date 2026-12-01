@@ -1,0 +1,26 @@
+# expect: memory limit
+# No limits: one leak or traffic spike takes the node's memory from everything else.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: no-limits
+  namespace: supply-chain-lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: no-limits}
+  template:
+    metadata:
+      labels: {app: no-limits}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65534, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: app
+          image: ghcr.io/kurtis-h/supply-chain-lab@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          readinessProbe: {httpGet: {path: /health, port: 8080}}
+          livenessProbe: {httpGet: {path: /version, port: 8080}}
