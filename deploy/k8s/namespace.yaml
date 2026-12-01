@@ -1,0 +1,8 @@
+# Applied first: the admission policy and Pod Security apply to this namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: supply-chain-lab
+  labels:
+    policy: enforced # the in-cluster admission policy applies here
+    pod-security.kubernetes.io/enforce: restricted

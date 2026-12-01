@@ -62,6 +62,26 @@ cosign verify "$IMAGE" \
 gh attestation verify "oci://$IMAGE" --repo Kurtis-H/supply-chain-lab
 ```
 
+## Deploying to Kubernetes, safely
+
+The signed image is only half of it: a deploy can still run it as root, with no limits, or by a tag someone can re-push. [`deploy/`](deploy/) holds a hardened deployment and the rules it has to meet, checked twice:
+
+| Check | When | What it does |
+|---|---|---|
+| [Conftest policy](deploy/policy/deployment.rego) (OPA, Rego) | Before anything reaches a cluster | 11 rules: images from this registry and pinned by digest, non-root, no privilege escalation or privileged mode, read-only root filesystem, all capabilities dropped, CPU and memory limits, probes, no host namespaces or `hostPath`, no service-account token. Each refusal says why it matters. |
+| [ValidatingAdmissionPolicy](deploy/cluster/admission-policy.yaml) (built into Kubernetes, CEL) | On every `kubectl apply` to the namespace | The core rules again, enforced by the cluster itself, so they hold whoever deploys and whatever CI said |
+| kube-score | Before | Best practices beyond the policy |
+
+The [deployment](deploy/k8s/app.yaml) runs two replicas as user 65534, with a read-only filesystem (scratch space in a size-limited `emptyDir`), no capabilities, a `RuntimeDefault` seccomp profile, a NetworkPolicy that only lets traffic in on 8080 and nothing out, and a PodDisruptionBudget. The namespace also enforces Pod Security's `restricted` level.
+
+**How it's proven** ([workflow](.github/workflows/kubernetes.yml)):
+
+- **The policy has its own unit tests** ([`deployment_test.rego`](deploy/policy/deployment_test.rego), `conftest verify`). A safe Deployment passes, and 13 tests each break one thing and expect exactly that refusal, so a rule can't pass by refusing everything.
+- **Realistic bad deploys are refused for the right reason.** [`deploy/unsafe/`](deploy/unsafe/) holds the shortcuts people actually take: `:latest`, running as root, a privileged debug pod with the Docker socket mounted, no limits. Conftest must refuse each with the reason on its `# expect:` line.
+- **On a real cluster.** CI creates a kind cluster and installs the admission policy. It resolves the released image to a digest, and verifies its signature against this repo's release workflow, as the deploy gate above does. Then it deploys the image, waits for the rollout and checks `/health` through the Service. Finally it applies every unsafe deploy, and the cluster must refuse each with the expected message.
+- **The first cluster run caught a mistake in my own test case.** The privileged example also set `allowPrivilegeEscalation: false`, a combination Kubernetes rejects as invalid before any policy runs. The job requires the refusal to come from the policy, with its message, so a refusal for the wrong reason failed it instead of passing.
+- **The tools are pinned and checked.** kind, kubectl, Conftest and kube-score are downloaded at fixed versions, each checked against the checksum its project publishes ([`install-k8s-tools.sh`](scripts/install-k8s-tools.sh)).
+
 ## Hardening details
 
 * Workflows start from `permissions: contents: read`. Only the publishing job gets `packages: write`, `id-token: write` and `attestations: write`.

@@ -1,0 +1,5 @@
+# file                         | what the cluster must say
+unsafe/latest-tag.yaml         | pinned by digest
+unsafe/runs-as-root.yaml       | runAsNonRoot must be true
+unsafe/privileged-debug.yaml   | privileged containers are not allowed
+unsafe/no-limits.yaml          | cpu and a memory limit
