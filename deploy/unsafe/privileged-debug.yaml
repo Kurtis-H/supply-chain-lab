@@ -18,9 +18,10 @@ spec:
       containers:
         - name: app
           image: ghcr.io/kurtis-h/supply-chain-lab@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          # (privileged: true can't be combined with allowPrivilegeEscalation: false:
+          # Kubernetes rejects that as invalid before any policy sees it.)
           securityContext:
             privileged: true
-            allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: {drop: ["ALL"]}
           resources: {limits: {cpu: 250m, memory: 128Mi}}
