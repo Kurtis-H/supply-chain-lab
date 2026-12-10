@@ -32,9 +32,15 @@ jobs:
       - name: Known vulnerabilities in the pinned dependencies
         run: pip-audit --require-hashes --disable-pip -r requirements.txt -r requirements-dev.txt
       - name: Tests, including the malicious-dependency demo
-        run: python -m pytest -v
+        run: python -m pytest -v --junitxml=reports/junit.xml
       - name: Everything is pinned (actions by SHA, images by digest, packages by hash)
         run: python scripts/check_pins.py
+      - name: Report results to the quality dashboard
+        if: always()
+        uses: Kurtis-H/quality-dashboard/report@6a1ab0046ad94806e493b26bade083f79aee2797 # main
+        with:
+          results: |
+            junit Tests, including the malicious-dependency demo: reports/junit.xml
 
   image:
     name: Image, SBOM and vulnerability gate
